@@ -1,4 +1,4 @@
-# Maxim Vita 0.2.0 — experimental offline reader
+# Maxim Vita 0.2.1 — experimental offline reader
 
 A native PS Vita reader and Android ARM32 IVONA compatibility prototype.
 This is a test build, not a confirmed working Vita speech port. It does not
@@ -21,6 +21,7 @@ returns ENETDOWN.
 5. Launch Maxim Reader. Press Square in the book browser for the Russian voice
    sample. Press X on a book to open it and X again to read aloud.
 6. If speech fails, send `ux0:data/maxim/run.log` and any new Vita crash dump.
+7. Data folder must auto-download from internet.
 
 ## Controls
 
