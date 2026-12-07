@@ -1,0 +1,10 @@
+[ 11%] Building C object CMakeFiles/maxim.dir/src/main.c.obj
+[ 22%] Linking C executable maxim
+[ 55%] Built target maxim
+[ 66%] Converting to Sony ELF maxim.velf
+[ 66%] Built target maxim-velf
+[ 77%] Creating SELF eboot.bin
+[ 77%] Built target eboot.bin-self
+[ 88%] Generating param.sfo for MaximVita-0.1.0-test.vpk
+[100%] Building vpk MaximVita-0.1.0-test.vpk
+[100%] Built target MaximVita-0.1.0-test.vpk-vpk

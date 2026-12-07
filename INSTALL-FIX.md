@@ -1,0 +1,1 @@
+0.1.7 recognizes the two-word generated ARM block prefix seen in both 0.1.6 Vita dumps. It prepares the full bounded block so internal branches can cross pages. Use the existing voice data. Device speech output remains unverified.

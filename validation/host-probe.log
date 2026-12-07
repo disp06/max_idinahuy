@@ -1,0 +1,48 @@
+Constructors completed
+tts_create: 0x30007010
+Certificate result: 805356400
+DLOPEN: libvoice_ru_maxim.so
+DLSYM: register_voice 0x11011710
+OPEN: maxim-data/vox_ru_maxim22i
+MMAP: 207024128
+DLSYM: language_data 0x11199460
+FORMAT: File not found: maxim-data/lang_ru_ru_maxim.dat
+FOPEN: maxim-data/lang_ru_ru.dat
+OPEN: maxim-data/lang_ru_ru.dat
+MMAP: 1482752
+FORMAT: maxim-data/lang_ru_ru.dat:prm_pre_lexicon
+MMAP: 65536
+FORMAT: maxim-data/lang_ru_ru.dat:prm_lexicon
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+MMAP: 65536
+FORMAT: maxim-data/lang_ru_ru.dat:prm_post_lexicon
+FORMAT: IVONA 2 - Russian - Maxim
+FORMAT: File not found: maxim-data/voice_ru_ru_maxim.dat
+FOPEN: maxim-data/voice_ru_ru_maxim.dat
+FORMAT: file_open() failed: No such file or directory
+FORMAT: Opening file maxim-data/voice_ru_ru_maxim.dat
+FORMAT: Opening file maxim-data/voice_ru_ru_maxim.dat: file_open() failed: No such file or directory
+tts_load_voice: 0x3cd4fa20
+Set encoding: 1
+Stream: 0x3cd51370
+Traceback (most recent call last):
+  File "/workspace/scratch/d6429b9d6688/maxim-vita/tools/probe_engine.py", line 283, in <module>
+    buf=alloc(2048);n=call(symbols['tts_streamer_synth0'],stream,buf,1024);print('First PCM samples:',n,flush=True)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/d6429b9d6688/maxim-vita/tools/probe_engine.py", line 254, in call
+    if U.reg_read(UC_ARM_REG_PC)!=0x600ff000:raise RuntimeError('instruction limit reached')
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: instruction limit reached
+PROBE STOPPED: instruction limit reached
