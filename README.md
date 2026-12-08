@@ -15,13 +15,13 @@ returns ENETDOWN.
 2. Install `MaximVita-0.2.0-reader.vpk` with VitaShell.
 3. Extract `MaximVita-0.1.0-data.zip` into `ux0:data/`. The resulting engine
    path must be `ux0:data/maxim/voice/libttsivonavoice.so`.
+   Or Data folder must auto-download from internet.
 4. Copy UTF-8 TXT files into `ux0:books/` or its subfolders.
    To keep using existing books in `ux0:data/maxim/books/`, select that folder
    from Settings. The existing `.pos` bookmarks will be read there.
 5. Launch Maxim Reader. Press Square in the book browser for the Russian voice
    sample. Press X on a book to open it and X again to read aloud.
 6. If speech fails, send `ux0:data/maxim/run.log` and any new Vita crash dump.
-7. Data folder must auto-download from internet.
 
 ## Controls
 
