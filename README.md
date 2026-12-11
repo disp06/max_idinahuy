@@ -12,7 +12,7 @@ returns ENETDOWN.
    active is required. The plugin is not bundled. If it is not installed,
    install it using its upstream instructions and reboot before launching.
    Upstream: https://github.com/TheOfficialFloW/kubridge
-2. Install `MaximVita-0.2.0-reader.vpk` with VitaShell.
+2. Install `MaximVita-0.2.1-reader.vpk` with VitaShell.
 3. Extract `MaximVita-0.1.0-data.zip` into `ux0:data/`. The resulting engine
    path must be `ux0:data/maxim/voice/libttsivonavoice.so`.
    Or Data folder must auto-download from internet.
