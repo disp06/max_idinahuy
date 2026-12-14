@@ -1,0 +1,28 @@
+name: Publish Maxim Vita 0.2.4
+on:
+  push:
+    branches: [publish-maxim-0.2.4]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the tested packages
+        run: |
+          cd release-files
+          sha256sum --check SHA256SUMS.txt
+          unzip -tq MaximVita-0.2.4-reader.vpk
+          unzip -tq MaximVita-0.2.4-source.zip
+      - name: Publish the release against the verified source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v.0.2.4 --repo disp06/max_idinahuy --target 7ab2deee36ae8bfc738caafd87f2b0603ebddfcf \
+            --title 'Maxim Vita 0.2.4 — Offline Russian reading with IVONA Maxim' \
+            --notes-file CHANGELOG.md release-files/MaximVita-0.2.4-reader.vpk \
+            release-files/MaximVita-0.2.4-source.zip release-files/SHA256SUMS.txt
