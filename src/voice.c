@@ -163,22 +163,125 @@ static size_t utf16(const char*s,uint16_t*out,size_t cap){
   out[n++]=(uint16_t)c;
  }out[n]=0;return n;
 }
-int speak_text(const char *text){
- if(!voice)return -1;
- uint16_t u[4096];utf16(text,u,4096);
- // The supplied Android proxy passes UTF-16 and -1.0f to this API.
- void *stream=stream_start(voice,u,-1.0f);
- if(!stream){logmsg("Start failed: %s",err_msg());return -1;}
- int rate=sample_rate(voice);logmsg("Speaking at %d Hz",rate);
- int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,1024,rate,SCE_AUDIO_OUT_MODE_MONO);
- if(port<0){logmsg("Audio port failed %08x",port);stream_stop(stream);return -1;}
- int16_t pcm[1024] __attribute__((aligned(64)));
- int total=0;
+// One producer (IVONA) and one consumer (audio port). Publish complete
+// blocks only. A byte offset travels with the final audio of each chunk.
+#define BLOCK 1024
+#define SLOTS 512
+typedef struct {
+ int16_t pcm[BLOCK] __attribute__((aligned(64)));
+ unsigned end;
+} AudioBlock;
+static AudioBlock ring[SLOTS];
+static _Atomic unsigned written, played, finished, failed;
+static unsigned preroll, gaps;
+static int port;
+
+static unsigned previous;
+static int direct;
+static void consume_block(void){
+ AudioBlock *b=&ring[played%SLOTS];
+ int r=sceAudioOutOutput(port,b->pcm);
+ if(r<0){failed=1;logmsg("PCM output error %08x",(unsigned)r);return;}
+ if(previous)heard=previous;
+ previous=b->end;
+ played++;
+}
+static void publish_block(void){
+ written++;
+ if(direct&&!stop_requested&&!failed)consume_block();
+}
+static int playback(SceSize size,void *arg){
+ int buffering=1;
  while(!stop_requested){
-  int n=stream_synth(stream,pcm,1024);
-  if(n<0||n>1024){logmsg("Synthesis failed: %d %s",err_num(),err_msg());total=-1;break;}
-  if(n){memset(pcm+n,0,(1024-n)*sizeof(*pcm));sceAudioOutOutput(port,pcm);total+=n;}
-  if(n<1024)break;
+  unsigned done=finished, available=written-played;
+  if(!available && done)break;
+  if(!available && !buffering){buffering=1;gaps++;}
+  if(buffering && !done && available<preroll){
+   sceKernelDelayThread(3000);
+   continue;
+  }
+  buffering=0;
+  consume_block();
+  if(failed)break;
  }
- sceAudioOutOutput(port,NULL);sceAudioOutReleasePort(port);stream_stop(stream);logmsg("Speech complete: %d samples",total);return total;
+ return 0;
+}
+
+static AudioBlock *reserve_block(void){
+ while(written-played>=SLOTS && !stop_requested && !failed)
+  sceKernelDelayThread(4000);
+ if(stop_requested||failed)return NULL;
+ AudioBlock *b=&ring[written%SLOTS];
+ b->end=0;
+ return b;
+}
+
+int speak_text(char *text){
+ if(!voice)return -1;
+ int rate=sample_rate(voice);
+ if(rate<=0||rate>48000)return -1;
+ port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,BLOCK,rate,SCE_AUDIO_OUT_MODE_MONO);
+ if(port<0){logmsg("Audio port failed %08x",port);return -1;}
+ written=played=finished=failed=0;
+ gaps=0;
+ preroll=(rate*3+BLOCK-1)/BLOCK;
+ previous=0;
+ // Use the same user priority as the running synthesis worker.
+ SceUID th=sceKernelCreateThread("maxim_pcm",playback,0x10000100,64*1024,0,0,NULL);
+ int start=th<0?th:sceKernelStartThread(th,0,NULL);
+ direct=start<0;
+ if(direct){
+  logmsg("PCM thread %s failed %08x, direct playback",th<0?"create":"start",(unsigned)start);
+  if(th>=0)sceKernelDeleteThread(th);
+ }
+ logmsg("%s at %d Hz",direct?"Direct playback":"Buffering",rate);
+ int old_clock=scePowerGetArmClockFrequency();
+ int boosted=old_clock>0 && old_clock<444 && scePowerSetArmClockFrequency(444)>=0;
+ int rc=1,used=0;
+ AudioBlock *b=NULL;
+ int16_t pcm[BLOCK] __attribute__((aligned(64)));
+ while(rc>0&&!stop_requested&&!failed){
+  uint16_t u[4096];utf16(text,u,4096);
+  void *stream=stream_start(voice,u,-1.0f);
+  if(!stream){logmsg("Start failed: %s",err_msg());rc=-1;break;}
+  while(!stop_requested&&!failed){
+   if(!b)b=reserve_block();
+   if(!b)break;
+   int n=stream_synth(stream,pcm,BLOCK);
+   if(n<0||n>BLOCK){logmsg("Synthesis failed: %s",err_msg());rc=-1;break;}
+   int offset=0;
+   while(offset<n){
+    if(!b)b=reserve_block();
+    if(!b)break;
+    int take=n-offset<BLOCK-used?n-offset:BLOCK-used;
+    memcpy(b->pcm+used,pcm+offset,take*sizeof(*pcm));
+    used+=take;offset+=take;
+    if(used==BLOCK){
+     if(offset==n&&n<BLOCK)b->end=cursor;
+     publish_block();b=NULL;used=0;
+    }
+   }
+   if(n<BLOCK){if(b)b->end=cursor;break;}
+  }
+  stream_stop(stream);
+  if(rc<0||stop_requested||failed)break;
+  rc=next_text(text);
+  if(rc<0)logmsg("Cannot read next text");
+ }
+ if(!stop_requested&&!failed&&b&&(used||b->end)){
+  memset(b->pcm+used,0,(BLOCK-used)*sizeof(*b->pcm));
+  publish_block();
+ }
+ finished=1;
+ if(!direct){
+  sceKernelWaitThreadEnd(th,NULL,NULL);
+  sceKernelDeleteThread(th);
+ }
+ if(played && sceAudioOutOutput(port,NULL)<0)failed=1;
+ if(previous&&!failed&&!stop_requested)heard=previous;
+ sceAudioOutReleasePort(port);
+ if(boosted)scePowerSetArmClockFrequency(old_clock);
+ logmsg("PCM blocks %u, rebuffer events %u, %s",(unsigned)played,gaps,
+        failed?"audio error":rc<0?"speech error":stop_requested?"paused":"complete");
+ return failed||rc<0?-1:0;
 }

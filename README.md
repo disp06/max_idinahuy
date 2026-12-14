@@ -1,72 +1,65 @@
-# Maxim Vita 0.2.1 — experimental offline reader
+# Maxim Vita
 
-A native PS Vita reader and Android ARM32 IVONA compatibility prototype.
-This is a test build, not a confirmed working Vita speech port. It does not
-use Parroglott's ARM64 engine, a cloud service, or prerecorded book audio.
-The Vita program has no network client; network socket creation by the engine
-returns ENETDOWN.
+**Read Russian books offline on PS Vita with the IVONA Maxim voice.** Open a UTF-8 TXT file and listen with the screen on or off. Speech is generated on the Vita. Once the voice is installed, you can leave Wi-Fi off.
 
-## Install
+**Maxim Vita — офлайн-читалка для PS Vita с русским голосом IVONA Максим.** Откройте книгу в формате TXT (UTF-8) и нажмите X, чтобы слушать её. Для чтения без озвучки выберите O при первом запуске. Настройки открываются кнопкой START.
 
-1. A homebrew-enabled Vita with the **kubridge kernel plugin** installed and
-   active is required. The plugin is not bundled. If it is not installed,
-   install it using its upstream instructions and reboot before launching.
-   Upstream: https://github.com/TheOfficialFloW/kubridge
-2. Install `MaximVita-0.2.1-reader.vpk` with VitaShell.
-3. Extract `MaximVita-0.1.0-data.zip` into `ux0:data/`. The resulting engine
-   path must be `ux0:data/maxim/voice/libttsivonavoice.so`.
-   Or Data folder must auto-download from internet.
-4. Copy UTF-8 TXT files into `ux0:books/` or its subfolders.
-   To keep using existing books in `ux0:data/maxim/books/`, select that folder
-   from Settings. The existing `.pos` bookmarks will be read there.
-5. Launch Maxim Reader. Press Square in the book browser for the Russian voice
-   sample. Press X on a book to open it and X again to read aloud.
-6. If speech fails, send `ux0:data/maxim/run.log` and any new Vita crash dump.
+You can also use Maxim Vita as a regular text reader without downloading the voice. Self-reading mode includes a full-screen view, four text sizes and automatic page turns.
 
-## Controls
+[Download the latest VPK](https://github.com/disp06/max_idinahuy/releases/latest) · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/disp06/max_idinahuy/issues)
 
-- **Book browser** — D-pad selects, X opens, Circle goes up one folder,
-  Square plays the speech sample, Start opens Settings.
-- **Reading** — X starts speech, Triangle pauses and saves your place,
-  Left/Right moves through the text, Circle saves and closes the book.
-- **Settings** — Use Up/Down to select a setting and Left/Right to change it.
-  On Book folder, X opens the picker. X enters a subfolder, Square chooses the
-  current folder, L/R switches between accessible ux0 and uma0 mounts, and
-  Start cancels.
-- **Display** — Select switches the screen off or on. Speech continues with
-  the display off and automatic suspend is deferred while reading aloud.
-  Triangle still pauses speech with the display off.
+## Install or update
 
-Reading progress is stored beside each TXT in its own `.pos` file. When
-paused mid-paragraph, reading resumes at the start of the interrupted chunk.
-Books are streamed with an 8 KiB preview and a 4 KiB speech buffer. A 5 MB
-book does not need a 5 MB allocation. Display preferences persist across
-launches. Portrait rotates the UI and directional controls together. Burn-in
-protection shifts the full UI by up to two pixels every 45 seconds when enabled.
+1. Use a homebrew-enabled PS Vita with [kubridge](https://github.com/TheOfficialFloW/kubridge) installed and active. Reboot after installing the plugin. It is separate from the VPK.
+2. Install the reader VPK using VitaShell. To upgrade, install over the existing app. Keep your books, adjacent `.pos` bookmarks and `ux0:data/maxim/` folder.
+3. Copy **UTF-8 TXT** books into `ux0:books/` or its subfolders. For a different location, open **START → Book folder**, press X to enter folders and Square to choose one. L/R switches between accessible ux0 and uma0 storage. Older books may be in `ux0:data/maxim/books/`.
+4. The welcome screen appears once when you first use 0.2.4, including after an upgrade. Press **X** to use an existing Russian voice or download it over Wi-Fi. Press **O** for self-reading with no network request.
 
-## Implementation and limits
+## Listen to a book
 
-- Native C/VitaSDK UI with a bundled DejaVu Sans font for Cyrillic.
-- A single speech worker and small PCM buffers; original Maxim data stays local.
-- Native ARM32 IVONA code is loaded through kubridge and an adapted ELF loader.
-  This is an ARM compatibility port, not static translation of Parroglott.
-- Uses the supplied `ivona.tts_1.0.0.0c.apk` certificate through the normal
-  IVONA certificate API. Certificate validation is not bypassed.
-- Android `stat`, `mmap`, thread-local data, mutexes and floating-point calling
-  conventions have explicit adapters. Unimplemented calls stop with a named
-  log message instead of returning fake success.
-- mmap currently copies whole files into RAM. The voice database alone takes
-  approximately 197 MiB. This prototype requests a 256 MiB newlib heap and
-  the expanded application memory setting. RAM and real-time speed have not
-  been measured on hardware; further memory work may be necessary.
-- TLS/once adapters assume that all engine execution stays on the one worker.
-- 0.2.0 has not been tested on Vita hardware. Earlier device logs confirmed voice
-  initialization, but successful speech playback has yet to be verified.
+In **Read aloud** mode, press Square in the library to try a short Russian sample. Press X to open a book and X again to start listening. Allow time for the first voice load and audio buffering.
 
-## Build
+| Button | While listening |
+| --- | --- |
+| Triangle | Pause and save your place, even with the screen off |
+| Select | Switch the display off or on while audio continues |
+| START | Pause and open Settings |
+| Left / Right | Move through the text while paused |
+| O | Close the book while paused |
 
-Tested with VitaSDK 2026.08 (GCC 15.2.0), CMake, and packages:
-`kubridge libvita2d freetype libpng zlib bzip2 libjpeg-turbo`.
+Bookmarks follow completed speech chunks. A short passage can repeat after resuming. Maxim is a Russian voice. Displaying another language does not install a voice for it.
+
+## Read on your own
+
+Press **START → Reading mode** to switch between **Self-reading** and **Read aloud**. Use Up/Down to select a setting and Left/Right to change it. START or O closes Settings.
+
+| Button | Self-reading |
+| --- | --- |
+| Left / Right | Previous or next page |
+| Up / Down | Increase or decrease text size |
+| X | Toggle full-screen focus view |
+| Square | Toggle timed page turns. Set 15, 30, 45, 60 or 90 seconds in Settings |
+| Triangle | Save your place |
+| O | Leave focus view or close the book |
+| START | Adjust orientation, theme, accent, burn-in shift, folder, reading mode, size and timing |
+
+## Voice installation and privacy
+
+Open **START → Russian TTS → X** to download, check or repair the voice later. Allow **250 MiB free** for first setup. The current download is about 212 MiB. The engine and voice data are separate from the VPK and source. Use voice files you are licensed to use.
+
+The installer fetches [manifest.json](http://79.164.215.46/max/maxim/manifest.json) and files from the configured server over plain HTTP. Use a trusted network. Downloads are checked against the manifest for size and SHA-256. The three engine libraries also have hashes built into the app. Other manifest entries rely on the server and connection. The app caches successful checks for unchanged files. It does not send book text to a speech service.
+
+After a download, check **Reading mode** if you already had a book open. If installation fails, reconnect to Wi-Fi, check storage and retry from Russian TTS. For manual installation, the expected engine location is `ux0:data/maxim/voice/libttsivonavoice.so` alongside the rest of the voice package.
+
+## Troubleshooting
+
+- If no books appear, check the selected folder, TXT extension and UTF-8 encoding. A folder lists up to 128 entries.
+- If speech stops, pause and copy `ux0:data/maxim/run.log` **before restarting**. The next launch resets it. Check for direct playback, audio errors and rebuffer counts. Direct playback can have gaps. Remove private titles or paths before sharing logs.
+- Report the app version, steps, firmware, plugin setup and whether the Russian sample works. See [validation notes](VALIDATION.md).
+
+## Build from source
+
+Use VitaSDK with CMake and the packages kubridge, libvita2d, freetype, libpng, zlib, bzip2 and libjpeg-turbo. The packaged glyph atlas and font are included.
 
 ```sh
 export VITASDK=/absolute/path/to/vitasdk
@@ -75,28 +68,7 @@ cmake -S . -B build
 cmake --build build -j4
 ```
 
-Prepare data from the original user-supplied archives:
-
-```sh
-python3 tools/prepare_data.py rus.rus.maxim.zip ivona.tts_1.0.0.0c.apk output/voice
-```
-
-This extractor accepts the specific supplied proxy version. It reproduces
-its normal embedded-certificate decoding; it does not download assets.
-Proprietary IVONA binaries/data are separate from this source archive.
-
-## Host validation
-
-`tools/probe_engine.py` executes the real ARM32 engine with Unicorn and a
-small host ABI adapter. Install `unicorn pyelftools` to run it:
-
-```sh
-python3 tools/probe_engine.py /path/to/prepared/voice
-```
-
-The host adapter deliberately stops at an unsupported operation. It is a
-research tool, not the Vita runtime and not a performance benchmark. See
-`VALIDATION.md` for the actual result of this build.
+The output is `build/MaximVita-0.2.4-reader.vpk` with title ID `MAXM00001` and Vita APP_VER `02.04`. The loader adapts ARM32 Android libraries through kubridge. The engine runs on a single synthesis worker, with a separate PCM playback thread when available. Speech requests a 444 MHz CPU clock and restores the previous lower frequency after playback. This may increase battery use.
 
 ## Credits
 

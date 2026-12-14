@@ -1,3 +1,7 @@
+# 0.2.4 validation
+
+The 0.2.4 VPK was cross-compiled with VitaSDK and checked for archive integrity and version metadata. Host simulations covered welcome choices, saved preferences, existing voice detection, Settings, retry requests, focus view and timed page turns. The audio harness covers normal output, thread creation failure and thread startup failure using synthetic samples. These tests do not exercise physical Vita hardware. Historical notes below refer to earlier builds.
+
 # Validation status — 0.1.0
 
 ## Passed

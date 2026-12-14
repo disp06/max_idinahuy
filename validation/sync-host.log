@@ -1,0 +1,108 @@
+Checking Maxim data on server
+Manifest HTTP 200: 16 files
+Downloading books/Welcome.txt
+Installed books/Welcome.txt (333 bytes, SHA-256 OK)
+Downloading voice/00_va_reg.pls
+Installed voice/00_va_reg.pls (4443 bytes, SHA-256 OK)
+Downloading voice/01_homoex.pls
+voice/01_homoex.pls: 14%
+voice/01_homoex.pls: 23%
+voice/01_homoex.pls: 33%
+voice/01_homoex.pls: 42%
+voice/01_homoex.pls: 52%
+voice/01_homoex.pls: 61%
+voice/01_homoex.pls: 71%
+voice/01_homoex.pls: 80%
+voice/01_homoex.pls: 90%
+Installed voice/01_homoex.pls (1380744 bytes, SHA-256 OK)
+Downloading voice/02_names.pls
+voice/02_names.pls: 17%
+voice/02_names.pls: 26%
+voice/02_names.pls: 34%
+voice/02_names.pls: 43%
+voice/02_names.pls: 52%
+voice/02_names.pls: 61%
+voice/02_names.pls: 78%
+voice/02_names.pls: 87%
+voice/02_names.pls: 95%
+Installed voice/02_names.pls (750943 bytes, SHA-256 OK)
+Downloading voice/03_homo.pls
+voice/03_homo.pls: 45%
+voice/03_homo.pls: 91%
+Installed voice/03_homo.pls (143167 bytes, SHA-256 OK)
+Downloading voice/04_general.pls
+voice/04_general.pls: 10%
+voice/04_general.pls: 20%
+voice/04_general.pls: 30%
+voice/04_general.pls: 40%
+voice/04_general.pls: 50%
+voice/04_general.pls: 60%
+voice/04_general.pls: 70%
+voice/04_general.pls: 80%
+voice/04_general.pls: 90%
+Installed voice/04_general.pls (6757338 bytes, SHA-256 OK)
+Downloading voice/05_yo.pls
+voice/05_yo.pls: 89%
+Installed voice/05_yo.pls (72997 bytes, SHA-256 OK)
+Downloading voice/06_abbr.pls
+Installed voice/06_abbr.pls (8417 bytes, SHA-256 OK)
+Downloading voice/certificate.txt
+Installed voice/certificate.txt (2011 bytes, SHA-256 OK)
+Downloading voice/lang_ru_ru.dat
+voice/lang_ru_ru.dat: 13%
+voice/lang_ru_ru.dat: 22%
+voice/lang_ru_ru.dat: 30%
+voice/lang_ru_ru.dat: 44%
+voice/lang_ru_ru.dat: 53%
+voice/lang_ru_ru.dat: 61%
+voice/lang_ru_ru.dat: 70%
+voice/lang_ru_ru.dat: 84%
+voice/lang_ru_ru.dat: 92%
+Installed voice/lang_ru_ru.dat (1480044 bytes, SHA-256 OK)
+Downloading voice/libtiver.so
+voice/libtiver.so: 68%
+Installed voice/libtiver.so (95512 bytes, SHA-256 OK)
+Downloading voice/libttsivonavoice.so
+voice/libttsivonavoice.so: 10%
+voice/libttsivonavoice.so: 20%
+voice/libttsivonavoice.so: 30%
+voice/libttsivonavoice.so: 40%
+voice/libttsivonavoice.so: 50%
+voice/libttsivonavoice.so: 61%
+voice/libttsivonavoice.so: 71%
+voice/libttsivonavoice.so: 81%
+voice/libttsivonavoice.so: 91%
+Installed voice/libttsivonavoice.so (2577844 bytes, SHA-256 OK)
+Downloading voice/libvoice_ru_maxim.so
+voice/libvoice_ru_maxim.so: 11%
+voice/libvoice_ru_maxim.so: 23%
+voice/libvoice_ru_maxim.so: 31%
+voice/libvoice_ru_maxim.so: 42%
+voice/libvoice_ru_maxim.so: 50%
+voice/libvoice_ru_maxim.so: 62%
+voice/libvoice_ru_maxim.so: 70%
+voice/libvoice_ru_maxim.so: 82%
+voice/libvoice_ru_maxim.so: 93%
+Installed voice/libvoice_ru_maxim.so (1677348 bytes, SHA-256 OK)
+Downloading voice/russian.lex
+Installed voice/russian.lex (1306 bytes, SHA-256 OK)
+Downloading voice/russian.pls
+Installed voice/russian.pls (382 bytes, SHA-256 OK)
+Downloading voice/vox_ru_maxim22i
+voice/vox_ru_maxim22i: 10%
+voice/vox_ru_maxim22i: 20%
+voice/vox_ru_maxim22i: 30%
+voice/vox_ru_maxim22i: 40%
+voice/vox_ru_maxim22i: 50%
+voice/vox_ru_maxim22i: 60%
+voice/vox_ru_maxim22i: 70%
+voice/vox_ru_maxim22i: 80%
+voice/vox_ru_maxim22i: 90%
+Installed voice/vox_ru_maxim22i (207021376 bytes, SHA-256 OK)
+Maxim data updated
+Checking Maxim data on server
+Manifest HTTP 200: 16 files
+Verifying voice/libtiver.so
+Verifying voice/libttsivonavoice.so
+Verifying voice/libvoice_ru_maxim.so
+Maxim data is up to date

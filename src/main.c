@@ -7,11 +7,28 @@
 #include <dirent.h>
 #include <sys/stat.h>
 unsigned int _newlib_heap_size_user=256*1024*1024;
-volatile int stop_requested;
+_Atomic int stop_requested;
+_Atomic unsigned heard;
+unsigned cursor;
 static vita2d_font *font;
 static SceKernelLwMutexWork lock;
 static char last_status[512]="Press X to initialize IVONA Maxim.";
-static int command,busy,ready,attempted,last_result;
+static int command,busy,ready,attempted;
+static _Atomic int syncing,completed;
+static int welcome=1,silent=1,installed,zoom=2,focus,pace,automatic;
+static uint64_t deadline;
+static const int sizes[]={16,19,21,30},seconds[]={15,30,45,60,90};
+static const char *size_names[]={"Small","Medium","Regular","Large"};
+static const char *intervals[]={"15 seconds","30 seconds","45 seconds","60 seconds","90 seconds"};
+static size_t history[128];
+static unsigned depth;
+static int have_voice(void){
+ struct stat st;
+ return !stat(VOICE "vox_ru_maxim22i",&st)&&st.st_size==207021376L
+  && !stat(VOICE "libttsivonavoice.so",&st)&&!stat(VOICE "libvoice_ru_maxim.so",&st)
+  && !stat(VOICE "libtiver.so",&st)&&!stat(VOICE "certificate.txt",&st);
+}
+#define CHUNK_BYTES 512
 static char job[4096];
 static char names[128][256];
 static int folders[128],file_count,selected;
@@ -23,6 +40,7 @@ void logmsg(const char*fmt,...){
  sceKernelUnlockLwMutex(&lock,1);
 }
 void fatal_error(const char*fmt,...){
+ stop_requested=1;
  char text[512];va_list ap;va_start(ap,fmt);vsnprintf(text,sizeof(text),fmt,ap);va_end(ap);logmsg("STOPPED: %s",text);
  sceKernelLockLwMutex(&lock,1,NULL);busy=0;ready=0;sceKernelUnlockLwMutex(&lock,1);
  sceKernelExitDeleteThread(-1);
@@ -45,8 +63,9 @@ static int utf8_width(const unsigned char *p){
  for(int k=1;k<count;k++)if(!p[k]||(p[k]&0xc0)!=0x80)return 1;
  return count;
 }
+#include "text.h"
 static void label(int x,int y,int size,unsigned color,const char *s){
- vita2d_font_draw_text(font,x+dx,y+dy,color,size,s);
+ render_line(x+dx,y+dy,size,color,s,1);
 }
 static void box(int x,int y,int w,int h,unsigned color){
  vita2d_draw_rectangle(x+dx,y+dy,w,h,color);
@@ -56,7 +75,7 @@ static void fit_label(int x,int y,int size,unsigned color,const char *s){
  while(*s && n+5<sizeof(line)){
   int length=utf8_width((const unsigned char*)s);
   memcpy(line+n,s,length);line[n+length]=0;
-  if(vita2d_font_text_width(font,size,line)>width-x-24)break;
+  if(render_line(0,0,size,fg,line,0)>width-x-24)break;
   n+=length;s+=length;
  }
  line[n]=0;label(x,y,size,color,line);
@@ -68,7 +87,7 @@ static size_t wrap(const char *text,int x,int y,int lines,int size,int gap,int d
   while(*p&&*p!='\n'&&n+5<sizeof(line)){
    int count=utf8_width((const unsigned char*)p);
    memcpy(line+n,p,count);line[n+count]=0;
-   if(n && vita2d_font_text_width(font,size,line)>width-x-26)break;
+   if(n && render_line(0,0,size,fg,line,0)>width-x-26)break;
    n+=count;if(*p==' ')space=n;p+=count;
   }
   if(*p&&*p!='\n'&&space&&space<n){n=space;p=start+n;}
@@ -120,6 +139,7 @@ static void save_settings(void){
  FILE *f=fopen(ROOT "reader.cfg.tmp","w");
  if(!f){logmsg("Could not save settings");return;}
  int ok=fprintf(f,"%d %d %d %d\n%s\n",orientation,light,accent,shift_enabled,book_root)>=0;
+ if(ok)ok=fprintf(f,"MAX4 %d %d %d\n",silent,zoom,pace)>=0;
  if(fclose(f)!=0)ok=0;
  if(!ok||!replace_record(ROOT "reader.cfg.tmp",ROOT "reader.cfg"))logmsg("Could not save settings");
 }
@@ -134,6 +154,12 @@ static void load_settings(void){
    strcpy(book_root,path);
   if(o>=0&&o<3)orientation=o;
   light=!!l;if(a>=0&&a<6)accent=a;shift_enabled=!!s;
+  int m,z,t;
+  if(fscanf(f," MAX4 %d %d %d",&m,&z,&t)==3){
+   welcome=0;silent=!!m;
+   if(z>=0&&z<4)zoom=z;
+   if(t>=0&&t<5)pace=t;
+  }
  }
  fclose(f);
 }
@@ -186,26 +212,37 @@ static void open_book(void){
  if(n<0||fseek(f,0,SEEK_SET)!=0){fclose(f);logmsg("Cannot read book size");return;}
  unsigned char bom[3];
  book_start=fread(bom,1,3,f)==3&&!memcmp(bom,"\xef\xbb\xbf",3)?3:0;
- book=f;book_size=(size_t)n;position=book_start;page_end=position;
+ depth=focus=automatic=0;book=f;book_size=(size_t)n;position=book_start;page_end=position;
  char saved[720];snprintf(saved,sizeof(saved),"%s.pos",book_path);
  f=open_record(saved);
  if(f){unsigned off;if(fscanf(f,"%u",&off)==1&&off<=book_size)position=off;fclose(f);}
  sync_position(1);refresh_preview();logmsg("Opened %s",names[selected]);
 }
-static size_t make_chunk(char *out,size_t capacity){
- if(!read_window(position,out,capacity)){logmsg("Could not read speech text");return 0;}
- size_t n=strlen(out),limit=n;
+// The UI owns book. Read ahead through a separate handle so preview seeks are safe.
+int next_text(char *out){
+ if(!book || cursor>=book_size)return 0;
+ FILE *input=fopen(book_path,"rb");
+ if(!input)return -1;
+ size_t count=fseek(input,cursor,SEEK_SET)==0?fread(out,1,CHUNK_BYTES,input):0;
+ int failed=ferror(input);
+ fclose(input);
+ if(!count||failed)return -1;
+ out[count]=0;
+ size_t n=strlen(out),limit=n,cut=0;
  for(size_t i=0;i<limit;i++){
-  if(i>=80&&strchr(".!?\n",out[i])){n=i+1;break;}
+  if(strchr(".!?\n",out[i]))cut=i+1;
  }
- if(n==limit&&position+n<book_size&&n){
+ if(cut>=CHUNK_BYTES/2)n=cut;
+  if(n==limit&&cursor+n<book_size&&n){
+  for(size_t j=n;j>n/2;j--)if(out[j-1]==' '){n=j;break;}
   size_t i=n-1;
   while(i&&((unsigned char)out[i]&0xc0)==0x80)i--;
   unsigned char first=out[i];
   size_t expected=first<128?1:(first&0xe0)==0xc0?2:(first&0xf0)==0xe0?3:4;
   if(n-i<expected)n=i;
  }
- out[n]=0;return n;
+ if(!n)return -1;
+ out[n]=0;cursor+=n;return 1;
 }
 static void parent_directory(void){
  size_t n=strlen(directory);
@@ -227,7 +264,7 @@ static void draw_reader(const char *status,int active){
  background=light?0xfff3f5f7:0xff000000;
  fg=light?0xff18212b:0xffe6edf2;
  panel=light?0xffe0e7eb:0xff151b20;
- highlight=accents[accent];
+ highlight=accents[accent];update_ink();
  unsigned motion=(unsigned)(sceKernelGetProcessTimeWide()/45000000)%8;
  const int shifts[8][2]={{0,0},{1,0},{2,1},{1,2},{0,2},{-1,1},{-2,0},{-1,-1}};
  dx=shift_enabled?shifts[motion][0]:0;dy=shift_enabled?shifts[motion][1]:0;
@@ -235,20 +272,39 @@ static void draw_reader(const char *status,int active){
  else vita2d_start_drawing();
  projection(width,height);
  vita2d_set_clear_color(background);vita2d_clear_screen();
+ int fs=silent?sizes[zoom]:21,gap=fs+6;
+ if(book&&silent&&focus&&!settings){
+  page_end=position+wrap(preview,24,fs+16,(height-36)/gap,fs,gap,1);
+  box(24,height-10,(int)((width-48)*(uint64_t)position/(book_size?book_size:1)),2,highlight);
+  goto finish;
+ }
  box(20,20,width-40,2,highlight);box(20,20,2,53,highlight);
- label(34,56,30,fg,"MAXIM / READER");
- label(34,81,16,fg,"UTF-8 TXT   |   IVONA MAXIM   |   0.2.0");
+ label(34,56,30,fg,welcome?"HELLO, READER":settings&&!picker?"SETTINGS":"MAXIM / READER");
+ label(34,81,16,fg,silent?"SELF-READING   /   0.2.4":"RUSSIAN VOICE   /   0.2.4");
+ if(welcome){
+  label(32,134,21,fg,"Hello! I'm Maxim, your offline reader.");
+  label(32,166,18,fg,"You can call me Max. How do you want to read?");
+  box(24,203,width-48,84,panel);box(24,203,4,84,highlight);
+  label(42,236,20,fg,installed?"X    Use the installed Russian voice":"X    Download Russian TTS");
+  label(42,266,16,fg,installed?"Ready to read aloud offline.":"Wi-Fi required once. Allow 250 MiB free.");
+  box(24,299,width-48,84,panel);
+  label(42,332,20,fg,"O    Read on my own");
+  label(42,362,16,fg,"No downloads. Just open a UTF-8 TXT book.");
+  label(32,427,18,fg,"Press START later to change modes or get TTS.");
+  label(32,464,18,fg,"Thanks for reading with Max!");
+  goto finish;
+ }
  if(settings&&!picker){
-  const char *labels[]={"Book folder","Orientation","Theme","Accent","Burn-in shift"};
-  const char *values[]={book_root,orientation_names[orientation],light?"Light":"True black",accent_names[accent],shift_enabled?"On":"Off"};
-  for(int i=0;i<5;i++){
-   int y=126+i*53;
-   if(i==setting){box(20,y-25,width-40,46,panel);box(20,y-25,3,46,highlight);}
-   label(32,y,20,fg,labels[i]);fit_label(180,y,18,fg,values[i]);
+  const char *labels[]={"Book folder","Orientation","Theme","Accent","Burn-in shift","Reading mode","Russian TTS","Text size","Auto-turn"};
+  const char *values[]={book_root,orientation_names[orientation],light?"Light":"True black",accent_names[accent],shift_enabled?"On":"Off",silent?"Self-reading":"Read aloud",syncing?"Downloading...":installed?"X   Check / repair":"X   Download",size_names[zoom],intervals[pace]};
+  for(int i=0;i<9;i++){
+   int y=120+i*37;
+   if(i==setting){box(20,y-25,width-40,34,panel);box(20,y-25,3,34,highlight);}
+   label(32,y,19,fg,labels[i]);fit_label(197,y,18,fg,values[i]);
   }
- }else if(book){
+ }else if(book&&!picker){
   fit_label(24,115,19,fg,strrchr(book_path,'/')+1);
-  page_end=position+wrap(preview,24,150,(height-245)/27,21,27,1);
+  page_end=position+wrap(preview,24,150,(height-245)/gap,fs,gap,1);
   int progress=book_size?(int)((uint64_t)position*100/book_size):0;
   box(24,height-109,width-48,2,panel);
   box(24,height-109,(width-48)*progress/100,2,highlight);
@@ -264,14 +320,22 @@ static void draw_reader(const char *status,int active){
   }
  }
  box(20,height-96,width-40,1,highlight);
- fit_label(24,height-73,15,fg,status);
+ if(book&&silent&&!settings&&!syncing){
+  char info[128];snprintf(info,sizeof(info),"%u%%    %s    Auto-turn: %s    %s",book_size?(unsigned)(position*100ull/book_size):0,size_names[zoom],automatic?intervals[pace]:"Off",page_end>=book_size?"End of book":"");
+  label(24,height-73,15,fg,info);
+ }else fit_label(24,height-73,15,fg,status);
  const char *hint=picker?"Square: choose folder   X: enter   O: back":
- settings?"D-pad: choose/change   X: open folder picker   O: exit":
+ settings?"D-pad: change    X: select    O / START: close":
+ book&&silent?"Left/Right: page   Up/Down: size   X: focus":
+ !book&&silent?"X: open   O: parent   START: settings":
  book?(active?"Triangle: pause   Select: display":"X: read   Triangle: save   Left/Right: page"):
  "X: open   Square: sample   O: parent   Start: settings";
  fit_label(24,height-43,16,fg,hint);
  if(picker)label(24,height-20,14,fg,"L / R: storage mount   START: cancel");
+ else if(book&&silent&&!settings)label(24,height-20,14,fg,"Square: auto-turn   O: close   START: settings");
+ else if(settings)label(24,height-20,14,fg,"Text size and auto-turn apply to self-reading.");
  else if(!settings)label(24,height-20,14,fg,"SELECT / DISPLAY");
+ finish:
  vita2d_end_drawing();
  if(orientation){
   vita2d_wait_rendering_done();vita2d_start_drawing();projection(960,544);
@@ -285,23 +349,37 @@ static void draw_reader(const char *status,int active){
 static int worker(SceSize size,void*arg){
  for(;;){sceKernelLockLwMutex(&lock,1,NULL);int c=command;command=0;sceKernelUnlockLwMutex(&lock,1);
   if(!c){sceKernelDelayThread(20000);continue;}
-  int result=-1;
+
   if(c==1){
    int r=voice_init();
    sceKernelLockLwMutex(&lock,1,NULL);
    ready=(r==0);
    sceKernelUnlockLwMutex(&lock,1);
-   if(r==0&&!stop_requested&&job[0])result=speak_text(job);
-  }else if(c==2&&!stop_requested)result=speak_text(job);
+   if(r==0&&!stop_requested&&job[0])speak_text(job);
+  }else if(c==2&&!stop_requested)speak_text(job);
   sceKernelLockLwMutex(&lock,1,NULL);
-  last_result=result;busy=0;
+  busy=0;
   sceKernelUnlockLwMutex(&lock,1);
  }
  return 0;
 }
+static int sync_worker(SceSize size,void*arg){
+  completed=data_sync()==0?1:-1;
+  sceKernelExitDeleteThread(0);
+  return 0;
+}
+static void download_voice(void){
+ if(syncing){logmsg("Download already running");return;}
+ syncing=1;
+ SceUID t=sceKernelCreateThread("data_sync",sync_worker,0x10000100,512*1024,0,0,NULL);
+ if(t<0||sceKernelStartThread(t,0,NULL)<0){
+  if(t>=0)sceKernelDeleteThread(t);
+  syncing=0;logmsg("Cannot start data sync");
+ }
+}
 static void queue_speech(int which){
  sceKernelLockLwMutex(&lock,1,NULL);
- command=which;busy=1;last_result=0;
+ command=which;busy=1;
  sceKernelUnlockLwMutex(&lock,1);
 }
 static unsigned directional_buttons(unsigned buttons){
@@ -337,13 +415,16 @@ static void handle_settings(unsigned pressed){
  if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START)){
   settings=0;strcpy(directory,book_root);scan_books();return;
  }
- if(pressed&SCE_CTRL_UP)setting=(setting+4)%5;
- if(pressed&SCE_CTRL_DOWN)setting=(setting+1)%5;
+ if(pressed&SCE_CTRL_UP)setting=(setting+8)%9;
+ if(pressed&SCE_CTRL_DOWN)setting=(setting+1)%9;
+ if(setting==6&&(pressed&SCE_CTRL_CROSS)){download_voice();return;}
  if(setting==0&&(pressed&SCE_CTRL_CROSS)){
   picker=1;strcpy(directory,book_root);scan_books();return;
  }
  int step=(pressed&SCE_CTRL_RIGHT)?1:(pressed&SCE_CTRL_LEFT)?-1:0;
+ if(pressed&SCE_CTRL_CROSS)step=1;
  if(!step||!setting)return;
+ depth=0;
  switch(setting){
  case 1:
   if(!portrait){logmsg("Portrait render target is unavailable");return;}
@@ -351,6 +432,11 @@ static void handle_settings(unsigned pressed){
  case 2:light=!light;break;
  case 3:accent=(accent+6+step)%6;break;
  case 4:shift_enabled=!shift_enabled;break;
+ case 5:
+  if(silent&&!installed){setting=6;logmsg("Press X to install Russian TTS");return;}
+  silent=!silent;focus=automatic=0;break;
+ case 7:zoom=(zoom+4+step)%4;break;
+ case 8:pace=(pace+5+step)%5;break;
  }
  save_settings();
 }
@@ -359,29 +445,53 @@ int main(void){
  sceIoMkdir(ROOT,0777);sceIoMkdir("ux0:books",0777);
  sceKernelCreateLwMutex(&lock,"maxim_ui",0,0,NULL);
  FILE *f=fopen(ROOT "run.log","w");if(f)fclose(f);
- logmsg("Maxim Vita 0.2.0 experimental offline reader");
+ logmsg("Maxim Vita 0.2.4 reader");
  sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
- vita2d_init();font=vita2d_load_font_file("app0:font.ttf");
- if(!font)sceKernelExitProcess(1);
+ vita2d_init_advanced(2*1024*1024);
+ fg=0xffe6edf2;
+ int atlas_ok=load_letters();
+ logmsg("Text atlas %s",atlas_ok?"ready":"unavailable");
+ font=vita2d_load_font_file("app0:font.ttf");
+ if(!font&&!atlas_ok)sceKernelExitProcess(1);
  portrait=vita2d_create_empty_texture_rendertarget(544,960,SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR);
  load_settings();if(!portrait)orientation=0;
  strcpy(directory,book_root);scan_books();
- SceUID th=sceKernelCreateThread("ivona_worker",worker,0x10000100,2*1024*1024,0,0,NULL);
+ installed=have_voice();
+ if(!installed)silent=1;
+ logmsg("Books: %s",book_root);
+  SceUID th=sceKernelCreateThread("ivona_worker",worker,0x10000100,2*1024*1024,0,0,NULL);
  if(th<0)logmsg("Cannot create voice worker %08x",th);
  else if(sceKernelStartThread(th,0,NULL)<0){th=-1;logmsg("Cannot start voice worker");}
- unsigned prev=0;int playing=0;size_t pending=0;uint64_t last_tick=0;
+ unsigned prev=0;int playing=0;int pending=0;uint64_t last_tick=0;
  for(;;){
   SceCtrlData pad={0};sceCtrlPeekBufferPositive(0,&pad,1);
   unsigned pressed=directional_buttons(pad.buttons&~prev);prev=pad.buttons;
   sceKernelLockLwMutex(&lock,1,NULL);
-  int b=busy,r=ready,result=last_result;char status[512];strcpy(status,last_status);
+  int b=busy,r=ready,s=syncing;char status[512];strcpy(status,last_status);
+   int can=!silent&&installed&&th>=0&&(r||!attempted)&&!s;
   sceKernelUnlockLwMutex(&lock,1);
-  if(!b&&pending){
-   if(!stop_requested&&result>0){position+=pending;refresh_preview();save_position();}
-   else playing=0;
-   pending=0;
+  if(completed){
+   int ok=completed>0;completed=0;syncing=0;installed=have_voice();
+   if(ok&&installed){
+    if(!book){silent=0;save_settings();}
+    logmsg(silent?"TTS ready. Choose Read aloud in Settings.":"Russian voice ready");
+   }else if(!installed){silent=1;save_settings();logmsg("TTS incomplete. Retry in Settings.");}
   }
+  if(welcome){
+   if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE)){
+    welcome=0;silent=!(pressed&SCE_CTRL_CROSS)||!installed;save_settings();
+    if((pressed&SCE_CTRL_CROSS)&&!installed)download_voice();
+   }
+   pressed=0;
+  }
+  if(pending){
+   unsigned played=heard;
+   if(played>position){position=played;refresh_preview();save_position();}
+   if(!b){playing=0;pending=0;}
+  }
+  if(b&&(pressed&SCE_CTRL_START)){stop_requested=1;playing=0;settings=1;setting=5;}
   if(pressed&SCE_CTRL_SELECT){
+   automatic=0;
    int result=screen_off?scePowerRequestDisplayOn():scePowerRequestDisplayOff();
    if(result>=0)screen_off=!screen_off;
    else logmsg("Display power request failed: %08x",(unsigned)result);
@@ -394,40 +504,57 @@ int main(void){
   }
   if(!b){
    if(settings)handle_settings(pressed);
-   else if(!book&&(pressed&SCE_CTRL_START)){settings=1;setting=0;}
+   else if(pressed&SCE_CTRL_START){automatic=0;settings=1;setting=5;}
    else if(!book){
     if(pressed&SCE_CTRL_CIRCLE)parent_directory();
     if((pressed&SCE_CTRL_UP)&&selected>0)selected--;
     if((pressed&SCE_CTRL_DOWN)&&selected+1<file_count)selected++;
     if(pressed&SCE_CTRL_CROSS)open_book();
-    if((pressed&SCE_CTRL_SQUARE)&&th>=0&&(r||!attempted)){
-     stop_requested=0;snprintf(job,sizeof(job),"%s",test);
+    if((pressed&SCE_CTRL_SQUARE)&&can){
+     cursor=0;stop_requested=0;snprintf(job,sizeof(job),"%s",test);
      attempted=1;queue_speech(r?2:1);b=1;
     }
    }else if(pressed&SCE_CTRL_CIRCLE){
-    playing=0;save_position();fclose(book);book=NULL;
+    if(focus){focus=0;automatic=0;}
+    else{automatic=0;playing=0;save_position();fclose(book);book=NULL;}
    }else{
+    uint64_t tick=sceKernelGetProcessTimeWide();
+    if(silent){
+     if(pressed&SCE_CTRL_CROSS){focus=!focus;depth=0;}
+     if(pressed&SCE_CTRL_SQUARE){automatic=!automatic;focus=0;depth=0;}
+     if(pressed&(SCE_CTRL_UP|SCE_CTRL_DOWN)){
+      if((pressed&SCE_CTRL_UP)&&zoom<3)zoom++;
+      if((pressed&SCE_CTRL_DOWN)&&zoom>0)zoom--;
+      depth=0;save_settings();
+     }
+     if(pressed)deadline=tick+seconds[pace]*1000000ull;
+     if(automatic&&tick>=deadline)pressed|=SCE_CTRL_RIGHT;
+    }
     if(pressed&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT)){
-     playing=0;
+     playing=0;deadline=tick+seconds[pace]*1000000ull;
      if(pressed&SCE_CTRL_RIGHT){
-      size_t visible=wrap(preview,24,150,(height-245)/27,21,27,0);
-      position+=visible;
-     }else{
+      if(page_end>position&&page_end<book_size){
+       if(depth==128){memmove(history,history+1,127*sizeof(size_t));depth--;}
+       history[depth++]=position;position=page_end;
+      }else{automatic=0;focus=0;}
+     }else if(depth)position=history[--depth];
+     else{
       size_t distance=page_end>position?page_end-position:600;
       position=position>distance?position-distance:book_start;
      }
      sync_position(!!(pressed&SCE_CTRL_RIGHT));refresh_preview();save_position();
     }
-    if((pressed&SCE_CTRL_CROSS)&&th>=0&&(r||!attempted)){playing=1;stop_requested=0;}
+    if((pressed&SCE_CTRL_CROSS)&&can){depth=0;playing=1;stop_requested=0;}
    }
-   if(!b&&playing&&book&&th>=0&&(r||!attempted)){
-    pending=position<book_size?make_chunk(job,sizeof(job)):0;
+   if(!b&&playing&&book&&can){
+    cursor=position;heard=position;
+    pending=next_text(job)>0;
     if(!pending)playing=0;
     else{attempted=1;stop_requested=0;queue_speech(r?2:1);b=1;}
    }
   }
   uint64_t now=sceKernelGetProcessTimeWide();
-  if((b||playing)&&now-last_tick>=1000000){
+  if((b||playing||s||automatic)&&now-last_tick>=1000000){
    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);last_tick=now;
   }
   if(screen_off)sceKernelDelayThread(20000);
